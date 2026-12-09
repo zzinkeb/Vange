@@ -95,13 +95,17 @@ ol.list{list-style:none;margin:0;padding:0}
 .ownerbar{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:14px}
 .ownerbar p{margin:0 0 8px;color:var(--muted)}
 .ownerbar .row{display:flex;gap:8px;flex-wrap:wrap}
+.status{color:var(--muted);font-size:14px;margin:0 0 10px}
+#lmsg{color:var(--danger);font-size:14px;margin:0}
+.login{margin-bottom:12px}
+
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>내 자료 서랍</h1>
-    <div class="hd"><p>모아 둔 링크와 메모</p></div>
+    <div class="hd"><p>모아 둔 링크와 메모</p><button type="button" id="loginBtn" class="sharebtn">주인 로그인</button></div>
   </header>
 
   <nav aria-label="카테고리">
@@ -110,13 +114,13 @@ ol.list{list-style:none;margin:0;padding:0}
   </nav>
 
   <main>
-    <div class="ownerbar" id="ownerbar" hidden>
-      <p>주인 모드입니다. 추가하거나 삭제한 내용은 이 브라우저에 임시로 저장되고, 다른 사람에게는 보이지 않아요. 공개하려면 data.json을 내려받아 호스팅 폴더의 data.json과 바꿔 올리세요.</p>
-      <div class="row">
-        <button type="button" id="exp" class="sharebtn">data.json 내려받기</button>
-        <button type="button" id="discard" class="sharebtn">임시 저장 버리기</button>
-      </div>
-    </div>
+    <p class="status" id="status" role="status" hidden></p>
+    <form id="lf" class="login" hidden>
+      <div><label for="le">이메일</label><input id="le" type="email" autocomplete="username" required></div>
+      <div><label for="lp">비밀번호</label><input id="lp" type="password" autocomplete="current-password" required></div>
+      <button class="go" type="submit">로그인</button>
+      <p id="lmsg" class="full" hidden></p>
+    </form>
     <button type="button" id="ft" class="sharebtn" aria-expanded="false" style="margin-bottom:10px" hidden>열기</button>
     <form id="f" hidden>
       <div class="full"><label for="t">제목</label><input id="t" required maxlength="120" placeholder="자료 이름"></div>
@@ -128,6 +132,7 @@ ol.list{list-style:none;margin:0;padding:0}
         </div></div>
       <div class="full"><label for="n">자료 (선택)</label><textarea id="n" maxlength="1000" placeholder="자료를 입력해주세요!"></textarea></div>
       <button class="go" type="submit" id="add">자료 추가</button>
+      <p id="msg" class="full" hidden></p>
     </form>
 
     <div class="bar">
@@ -139,12 +144,18 @@ ol.list{list-style:none;margin:0;padding:0}
   </main>
 </div>
 
+<script src="config.js"></script>
 <script>
 (function(){
   function $(id){return document.getElementById(id)}
-  var EDIT=location.hash==="#edit", DKEY="resource-drawer:draft:v1";
-  var items=[], cat="전체", query="", formOpen=false;
+  var CFG=window.APP_CONFIG||{}, FB=CFG.firebase||{};
+  var OWNER=(CFG.ownerUid&&CFG.ownerUid.indexOf("여기")<0)?CFG.ownerUid:"";
+  var configured=!!(FB.apiKey&&FB.projectId&&FB.apiKey.indexOf("여기")<0&&FB.projectId.indexOf("여기")<0);
+  var CKEY="resource-drawer:cache:v2";
+  var items=[], cat="전체", query="", formOpen=false, loginOpen=false;
   var CAT_OPTS=["게임","영상"], catVal=CAT_OPTS[0];
+  var db=null, fs=null, auth=null, fa=null, user=null, isOwner=false;
+  try{var c0=JSON.parse(localStorage.getItem(CKEY)); if(Array.isArray(c0)) items=c0;}catch(e){}
 
   function norm(u){
     u=u.trim(); if(!u) return "";
@@ -154,7 +165,8 @@ ol.list{list-style:none;margin:0;padding:0}
   function host(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
   function fmt(t){var d=new Date(t);return d.getFullYear()+"."+(d.getMonth()+1)+"."+d.getDate()}
   function cats(){var m={};items.forEach(function(i){m[i.cat]=(m[i.cat]||0)+1});return m}
-  function saveDraft(){try{localStorage.setItem(DKEY,JSON.stringify(items));}catch(e){}}
+  function setStatus(t){var s=$("status");s.textContent=t;s.hidden=!t;}
+  function say(t){var m=$("msg");m.textContent=t;m.hidden=!t;}
 
   function renderNav(){
     var m=cats(), ul=$("cats"); ul.innerHTML="";
@@ -174,13 +186,13 @@ ol.list{list-style:none;margin:0;padding:0}
     var q=query.toLowerCase();
     var shown=items.filter(function(i){
       if(cat!=="전체"&&i.cat!==cat) return false;
-      return !q||(i.title+" "+i.note+" "+i.url+" "+i.cat).toLowerCase().indexOf(q)>-1;
+      return !q||((i.title||"")+" "+(i.note||"")+" "+(i.url||"")+" "+(i.cat||"")).toLowerCase().indexOf(q)>-1;
     }).sort(function(a,b){return b.at-a.at});
     $("count").textContent=shown.length+"개";
     var e=$("empty");
     e.hidden=shown.length>0;
     e.textContent=items.length===0
-      ?(EDIT?"아직 모은 자료가 없어요. 열기를 눌러 첫 자료를 추가해 보세요.":"아직 공개된 자료가 없어요.")
+      ?(isOwner?"아직 모은 자료가 없어요. 열기를 눌러 첫 자료를 추가해 보세요.":"아직 공개된 자료가 없어요.")
       :"조건에 맞는 자료가 없어요. 검색어나 카테고리를 바꿔 보세요.";
     shown.forEach(function(i){
       var li=document.createElement("li"); li.className="item";
@@ -188,10 +200,13 @@ ol.list{list-style:none;margin:0;padding:0}
       if(i.url){var a=document.createElement("a");a.href=i.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=i.title;h.appendChild(a);}
       else h.textContent=i.title;
       li.appendChild(h);
-      if(EDIT){
+      if(isOwner){
         var d=document.createElement("button"); d.type="button"; d.className="del"; d.textContent="삭제";
         d.onclick=function(){
-          if(d.classList.contains("sure")){items=items.filter(function(x){return x.id!==i.id});saveDraft();render();return;}
+          if(d.classList.contains("sure")){
+            fs.deleteDoc(fs.doc(db,"items",i.id)).catch(function(){say("삭제하지 못했어요. 로그인 상태와 보안 규칙을 확인해 주세요.");});
+            return;
+          }
           d.classList.add("sure"); d.textContent="한 번 더 눌러 삭제";
           setTimeout(function(){d.classList.remove("sure");d.textContent="삭제"},3000);
         };
@@ -208,18 +223,33 @@ ol.list{list-style:none;margin:0;padding:0}
   }
   function render(){
     if(cat!=="전체"&&cat!=="게임"&&cat!=="영상"&&!cats()[cat]) cat="전체";
-    $("f").hidden=!(EDIT&&formOpen);
-    $("ft").hidden=!EDIT; $("ownerbar").hidden=!EDIT;
+    $("f").hidden=!(isOwner&&formOpen);
+    $("ft").hidden=!isOwner;
     $("ft").setAttribute("aria-expanded",String(formOpen));
     $("ft").textContent=formOpen?"닫기":"열기";
+    $("lf").hidden=!!user||!loginOpen;
+    $("loginBtn").textContent=user?"로그아웃":"주인 로그인";
     renderNav(); renderList();
   }
-  function load(){
-    var draft=null;
-    if(EDIT){try{draft=JSON.parse(localStorage.getItem(DKEY));}catch(e){}}
-    if(Array.isArray(draft)){items=draft;render();return;}
-    fetch("data.json",{cache:"no-cache"}).then(function(r){return r.json()})
-      .then(function(a){if(Array.isArray(a))items=a;}).catch(function(){}).then(render);
+
+  // Firebase 연결 (실시간 자료 + 로그인)
+  function start(){
+    if(!configured){setStatus("아직 Firebase 설정이 입력되지 않았어요. config.js를 확인해 주세요.");return;}
+    var V="https://www.gstatic.com/firebasejs/13.1.0/";
+    Promise.all([import(V+"firebase-app.js"),import(V+"firebase-auth.js"),import(V+"firebase-firestore.js")]).then(function(m){
+      var app=m[0].initializeApp(FB); fa=m[1]; fs=m[2];
+      auth=fa.getAuth(app); db=fs.getFirestore(app);
+      fa.onAuthStateChanged(auth,function(u){
+        user=u; isOwner=!!u&&(!OWNER||u.uid===OWNER);
+        if(u) loginOpen=false;
+        render();
+      });
+      fs.onSnapshot(fs.query(fs.collection(db,"items"),fs.orderBy("at","desc")),function(snap){
+        items=snap.docs.map(function(d){var x=d.data();x.id=d.id;return x;});
+        try{localStorage.setItem(CKEY,JSON.stringify(items));}catch(e){}
+        setStatus(""); render();
+      },function(){setStatus("자료를 불러오지 못했어요. 마지막으로 본 내용을 보여드려요.");});
+    }).catch(function(){setStatus("연결할 수 없어요. 마지막으로 본 내용을 보여드려요.");});
   }
 
   // 카테고리 드롭다운
@@ -241,30 +271,31 @@ ol.list{list-style:none;margin:0;padding:0}
   buildOpts();
 
   $("ft").addEventListener("click",function(){formOpen=!formOpen;render();});
+  $("loginBtn").addEventListener("click",function(){
+    if(user){if(fa)fa.signOut(auth);return;}
+    if(!fa){setStatus(configured?"아직 연결 중이에요. 잠시 후 다시 눌러 주세요.":"아직 Firebase 설정이 입력되지 않았어요. config.js를 확인해 주세요.");return;}
+    loginOpen=!loginOpen; render(); if(loginOpen)$("le").focus();
+  });
+  $("lf").addEventListener("submit",function(ev){
+    ev.preventDefault();
+    var lm=$("lmsg"); lm.hidden=true;
+    fa.signInWithEmailAndPassword(auth,$("le").value.trim(),$("lp").value).then(function(){
+      $("lp").value="";
+    }).catch(function(){lm.textContent="로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.";lm.hidden=false;});
+  });
   $("f").addEventListener("submit",function(ev){
     ev.preventDefault();
-    var title=$("t").value.trim(); if(!title||!EDIT) return;
-    items=items.concat([{id:Date.now(),title:title,url:norm($("u").value),note:$("n").value.trim(),cat:catVal,at:Date.now()}]);
-    saveDraft(); ev.target.reset(); render(); $("t").focus();
+    var title=$("t").value.trim(); if(!title||!isOwner||!db) return;
+    say("");
+    var btn=$("add"); btn.disabled=true;
+    fs.addDoc(fs.collection(db,"items"),{title:title,url:norm($("u").value),note:$("n").value.trim(),cat:catVal,at:Date.now()})
+      .then(function(){ev.target.reset();$("t").focus();})
+      .catch(function(){say("저장하지 못했어요. 로그인 상태와 보안 규칙을 확인해 주세요.");})
+      .then(function(){btn.disabled=false;});
   });
   $("q").addEventListener("input",function(e){query=e.target.value;renderList()});
-  $("exp").addEventListener("click",function(){
-    var b=new Blob([JSON.stringify(items,null,2)],{type:"application/json"});
-    var a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="data.json";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
-  });
-  var dsc=$("discard");
-  dsc.addEventListener("click",function(){
-    if(!dsc.dataset.sure){dsc.dataset.sure="1";dsc.textContent="한 번 더 눌러 버리기";
-      setTimeout(function(){delete dsc.dataset.sure;dsc.textContent="임시 저장 버리기"},3000);return;}
-    delete dsc.dataset.sure; dsc.textContent="임시 저장 버리기";
-    try{localStorage.removeItem(DKEY);}catch(e){}
-    load();
-  });
-  window.addEventListener("hashchange",function(){location.reload()});
   if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
-  load();
+  render(); start();
 })();
 </script>
 </body>
