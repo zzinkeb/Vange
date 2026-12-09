@@ -98,6 +98,18 @@ ol.list{list-style:none;margin:0;padding:0}
 .status{color:var(--muted);font-size:14px;margin:0 0 10px}
 #lmsg{color:var(--danger);font-size:14px;margin:0}
 .login{margin-bottom:12px}
+.gate{grid-column:1/-1;max-width:520px;margin:24px auto 0;width:100%}
+.gate h2{font:700 22px/1.3 "Gowun Batang",serif;margin:0 0 8px}
+.gate>p{color:var(--muted);margin:0 0 16px;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#lmsg.ok,#gM{color:var(--accent)}
+#gM{font-size:14px;margin:10px 0 0}
+.mem{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
+.mem h3{margin:0 0 4px;font-size:16px}
+.mem>p{margin:0 0 10px;color:var(--muted);font-size:14px}
+form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radius:0}
+.mrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.who{font-size:14px;color:var(--muted)}
 
 </style>
 </head>
@@ -105,23 +117,35 @@ ol.list{list-style:none;margin:0;padding:0}
 <div class="wrap">
   <header>
     <h1>내 자료 서랍</h1>
-    <div class="hd"><p>모아 둔 링크와 메모</p><button type="button" id="loginBtn" class="sharebtn">주인 로그인</button></div>
+    <div class="hd"><p>모아 둔 링크와 메모</p><span id="who" class="who" hidden></span><button type="button" id="loginBtn" class="sharebtn" hidden>로그아웃</button></div>
   </header>
 
-  <nav aria-label="카테고리">
+  <section class="gate" id="gate">
+    <h2 id="gT">불러오는 중이에요</h2>
+    <p id="gP">잠시만 기다려 주세요. 오래 걸리면 인터넷 연결을 확인해 주세요.</p>
+    <form id="lf" hidden>
+      <div><label for="le">사용자 이름</label><input id="le" type="text" autocomplete="username" maxlength="20" required></div>
+      <div><label for="lp">비밀번호</label><input id="lp" type="password" autocomplete="current-password" required></div>
+      <div class="full row">
+        <button class="go" type="submit">로그인</button>
+        <button class="sharebtn" type="button" id="signup">회원가입</button>
+      </div>
+      <p id="lmsg" class="full" hidden></p>
+    </form>
+    <div class="row" id="gB"></div>
+    <p id="gM" role="status" hidden></p>
+  </section>
+
+  <nav id="nav" aria-label="카테고리" hidden>
     <h2>카테고리</h2>
     <ul id="cats"></ul>
   </nav>
 
-  <main>
-    <p class="status" id="status" role="status" hidden></p>
-    <form id="lf" class="login" hidden>
-      <div><label for="le">이메일</label><input id="le" type="email" autocomplete="username" required></div>
-      <div><label for="lp">비밀번호</label><input id="lp" type="password" autocomplete="current-password" required></div>
-      <button class="go" type="submit">로그인</button>
-      <p id="lmsg" class="full" hidden></p>
-    </form>
-    <button type="button" id="ft" class="sharebtn" aria-expanded="false" style="margin-bottom:10px" hidden>열기</button>
+  <main id="main" hidden>
+    <div class="row" id="ownerRow" style="margin-bottom:10px" hidden>
+      <button type="button" id="ft" class="sharebtn" aria-expanded="false">열기</button>
+    </div>
+
     <form id="f" hidden>
       <div class="full"><label for="t">제목</label><input id="t" required maxlength="120" placeholder="자료 이름"></div>
       <div><label for="u">링크 (선택)</label><input id="u" placeholder="https://"></div>
@@ -151,11 +175,10 @@ ol.list{list-style:none;margin:0;padding:0}
   var CFG=window.APP_CONFIG||{}, FB=CFG.firebase||{};
   var OWNER=(CFG.ownerUid&&CFG.ownerUid.indexOf("여기")<0)?CFG.ownerUid:"";
   var configured=!!(FB.apiKey&&FB.projectId&&FB.apiKey.indexOf("여기")<0&&FB.projectId.indexOf("여기")<0);
-  var CKEY="resource-drawer:cache:v2";
-  var items=[], cat="전체", query="", formOpen=false, loginOpen=false;
+  try{localStorage.removeItem("resource-drawer:cache:v2");}catch(e){}
+  var items=[], cat="전체", query="", formOpen=false, view="loading", errText="";
   var CAT_OPTS=["게임","영상"], catVal=CAT_OPTS[0];
-  var db=null, fs=null, auth=null, fa=null, user=null, isOwner=false;
-  try{var c0=JSON.parse(localStorage.getItem(CKEY)); if(Array.isArray(c0)) items=c0;}catch(e){}
+  var db=null, fs=null, auth=null, fa=null, user=null, isOwner=false, unsubI=null;
 
   function norm(u){
     u=u.trim(); if(!u) return "";
@@ -165,8 +188,18 @@ ol.list{list-style:none;margin:0;padding:0}
   function host(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
   function fmt(t){var d=new Date(t);return d.getFullYear()+"."+(d.getMonth()+1)+"."+d.getDate()}
   function cats(){var m={};items.forEach(function(i){m[i.cat]=(m[i.cat]||0)+1});return m}
-  function setStatus(t){var s=$("status");s.textContent=t;s.hidden=!t;}
   function say(t){var m=$("msg");m.textContent=t;m.hidden=!t;}
+  function lmsg(t,ok){var m=$("lmsg");m.textContent=t;m.className="full"+(ok?" ok":"");m.hidden=!t;}
+  function gmsg(t){var m=$("gM");m.textContent=t;m.hidden=!t;}
+  function twoStep(btn,label,action){
+    btn.type="button"; btn.className="del"; btn.textContent=label;
+    btn.onclick=function(){
+      if(btn.classList.contains("sure")){action();return;}
+      btn.classList.add("sure"); btn.textContent="한 번 더 눌러 "+label;
+      setTimeout(function(){btn.classList.remove("sure");btn.textContent=label},3000);
+    };
+    return btn;
+  }
 
   function renderNav(){
     var m=cats(), ul=$("cats"); ul.innerHTML="";
@@ -201,16 +234,9 @@ ol.list{list-style:none;margin:0;padding:0}
       else h.textContent=i.title;
       li.appendChild(h);
       if(isOwner){
-        var d=document.createElement("button"); d.type="button"; d.className="del"; d.textContent="삭제";
-        d.onclick=function(){
-          if(d.classList.contains("sure")){
-            fs.deleteDoc(fs.doc(db,"items",i.id)).catch(function(){say("삭제하지 못했어요. 로그인 상태와 보안 규칙을 확인해 주세요.");});
-            return;
-          }
-          d.classList.add("sure"); d.textContent="한 번 더 눌러 삭제";
-          setTimeout(function(){d.classList.remove("sure");d.textContent="삭제"},3000);
-        };
-        li.appendChild(d);
+        li.appendChild(twoStep(document.createElement("button"),"삭제",function(){
+          fs.deleteDoc(fs.doc(db,"items",i.id)).catch(function(){say("삭제하지 못했어요. 로그인 상태와 보안 규칙을 확인해 주세요.");});
+        }));
       }
       var m=document.createElement("div"); m.className="meta";
       var tg=document.createElement("span"); tg.className="tag"; tg.textContent=i.cat;
@@ -221,36 +247,93 @@ ol.list{list-style:none;margin:0;padding:0}
       ol.appendChild(li);
     });
   }
+  function renderGate(){
+    var t="불러오는 중이에요", p="잠시만 기다려 주세요. 오래 걸리면 인터넷 연결을 확인해 주세요.", btns=[], form=false;
+    if(view==="out"){t="로그인이 필요해요";p="사용자 이름과 비밀번호로 로그인하세요. 처음이라면 이름과 비밀번호를 정하고 회원가입을 눌러 주세요.";form=true;}
+    else if(view==="error"){t="연결할 수 없어요";p=errText||"인터넷 연결을 확인한 뒤 다시 시도해 주세요.";btns=[["다시 시도",function(){location.reload()},true]];}
+    $("gT").textContent=t; $("gP").textContent=p; $("lf").hidden=!form;
+    var b=$("gB"); b.innerHTML="";
+    btns.forEach(function(x){
+      var el=document.createElement("button"); el.type="button"; el.className=x[2]?"go":"sharebtn"; el.textContent=x[0]; el.onclick=x[1]; b.appendChild(el);
+    });
+  }
   function render(){
+    var ok=view==="ok";
+    $("gate").hidden=ok; $("nav").hidden=!ok; $("main").hidden=!ok;
+    $("loginBtn").hidden=!user;
+    var w=$("who"); w.hidden=!user; w.textContent=user?(isOwner?"주인":(user.displayName||"")):"";
+    if(!ok){renderGate();return;}
     if(cat!=="전체"&&cat!=="게임"&&cat!=="영상"&&!cats()[cat]) cat="전체";
+    $("ownerRow").hidden=!isOwner;
     $("f").hidden=!(isOwner&&formOpen);
-    $("ft").hidden=!isOwner;
     $("ft").setAttribute("aria-expanded",String(formOpen));
     $("ft").textContent=formOpen?"닫기":"열기";
-    $("lf").hidden=!!user||!loginOpen;
-    $("loginBtn").textContent=user?"로그아웃":"주인 로그인";
     renderNav(); renderList();
   }
+  function setView(v){view=v;render();}
 
-  // Firebase 연결 (실시간 자료 + 로그인)
+  // 로그인 상태가 바뀔 때마다 접근 권한을 확인한다.
+  function stop(){if(unsubI){unsubI();unsubI=null;}}
+  function enter(u){
+    stop(); user=u; items=[];
+    isOwner=!!u&&!!OWNER&&u.uid===OWNER;
+    if(!u){setView("out");return;}
+    setView("loading");
+    unsubI=fs.onSnapshot(fs.query(fs.collection(db,"items"),fs.orderBy("at","desc")),function(snap){
+      items=snap.docs.map(function(d){var x=d.data();x.id=d.id;return x;});
+      view="ok"; render();
+    },function(){
+      unsubI=null;
+      errText="자료를 불러오지 못했어요. 인터넷 연결을 확인하거나 다시 로그인해 주세요.";
+      setView("error");
+    });
+  }
   function start(){
-    if(!configured){setStatus("아직 Firebase 설정이 입력되지 않았어요. config.js를 확인해 주세요.");return;}
+    if(!configured){errText="아직 Firebase 설정이 입력되지 않았어요. config.js를 확인해 주세요.";setView("error");return;}
     var V="https://www.gstatic.com/firebasejs/13.1.0/";
     Promise.all([import(V+"firebase-app.js"),import(V+"firebase-auth.js"),import(V+"firebase-firestore.js")]).then(function(m){
       var app=m[0].initializeApp(FB); fa=m[1]; fs=m[2];
       auth=fa.getAuth(app); db=fs.getFirestore(app);
-      fa.onAuthStateChanged(auth,function(u){
-        user=u; isOwner=!!u&&(!OWNER||u.uid===OWNER);
-        if(u) loginOpen=false;
-        render();
-      });
-      fs.onSnapshot(fs.query(fs.collection(db,"items"),fs.orderBy("at","desc")),function(snap){
-        items=snap.docs.map(function(d){var x=d.data();x.id=d.id;return x;});
-        try{localStorage.setItem(CKEY,JSON.stringify(items));}catch(e){}
-        setStatus(""); render();
-      },function(){setStatus("자료를 불러오지 못했어요. 마지막으로 본 내용을 보여드려요.");});
-    }).catch(function(){setStatus("연결할 수 없어요. 마지막으로 본 내용을 보여드려요.");});
+      fa.onAuthStateChanged(auth,enter);
+    }).catch(function(){errText="연결할 수 없어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";setView("error");});
   }
+
+  // 로그인 / 가입: 이메일 없이 사용자 이름 + 비밀번호만 쓴다.
+  // 이름은 내부적으로 가짜 이메일 주소로 바꿔서 저장한다. (@가 들어 있으면 그대로 이메일로 쓴다: 주인 로그인용)
+  function toEmail(name){
+    if(name.indexOf("@")>-1) return Promise.resolve(name);
+    var n=name.normalize("NFC").toLowerCase();
+    return crypto.subtle.digest("SHA-256",new TextEncoder().encode(n)).then(function(buf){
+      var h=Array.prototype.map.call(new Uint8Array(buf),function(b){return ("0"+b.toString(16)).slice(-2)}).join("");
+      return "u"+h.slice(0,40)+"@u.example.com";
+    });
+  }
+  $("lf").addEventListener("submit",function(ev){
+    ev.preventDefault(); if(!fa) return; lmsg("");
+    var name=$("le").value.trim(), pw=$("lp").value;
+    toEmail(name).then(function(em){return fa.signInWithEmailAndPassword(auth,em,pw);})
+      .then(function(){$("lp").value="";})
+      .catch(function(){lmsg("로그인하지 못했어요. 사용자 이름과 비밀번호를 확인해 주세요.");});
+  });
+  $("signup").addEventListener("click",function(){
+    if(!fa) return;
+    var name=$("le").value.trim(), pw=$("lp").value;
+    if(name.length<2){lmsg("사용자 이름은 2자 이상으로 해 주세요.");return;}
+    if(name.indexOf("@")>-1){lmsg("사용자 이름에는 @를 쓸 수 없어요.");return;}
+    if(pw.length<6){lmsg("비밀번호는 6자 이상으로 해 주세요.");return;}
+    lmsg("");
+    toEmail(name).then(function(em){return fa.createUserWithEmailAndPassword(auth,em,pw);})
+      .then(function(c){
+        $("lp").value="";
+        return fa.updateProfile(c.user,{displayName:name}).then(render,render);
+      })
+      .catch(function(err){
+        var c=err&&err.code;
+        lmsg(c==="auth/email-already-in-use"?"이미 사용 중인 이름이에요. 다른 이름을 써 주세요.":
+             c==="auth/weak-password"?"비밀번호는 6자 이상으로 해 주세요.":"가입하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      });
+  });
+  $("loginBtn").addEventListener("click",function(){if(fa) fa.signOut(auth);});
 
   // 카테고리 드롭다운
   function buildOpts(){
@@ -270,19 +353,8 @@ ol.list{list-style:none;margin:0;padding:0}
   document.addEventListener("keydown",function(e){if(e.key==="Escape")closeDd();});
   buildOpts();
 
+  // 주인 기능
   $("ft").addEventListener("click",function(){formOpen=!formOpen;render();});
-  $("loginBtn").addEventListener("click",function(){
-    if(user){if(fa)fa.signOut(auth);return;}
-    if(!fa){setStatus(configured?"아직 연결 중이에요. 잠시 후 다시 눌러 주세요.":"아직 Firebase 설정이 입력되지 않았어요. config.js를 확인해 주세요.");return;}
-    loginOpen=!loginOpen; render(); if(loginOpen)$("le").focus();
-  });
-  $("lf").addEventListener("submit",function(ev){
-    ev.preventDefault();
-    var lm=$("lmsg"); lm.hidden=true;
-    fa.signInWithEmailAndPassword(auth,$("le").value.trim(),$("lp").value).then(function(){
-      $("lp").value="";
-    }).catch(function(){lm.textContent="로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.";lm.hidden=false;});
-  });
   $("f").addEventListener("submit",function(ev){
     ev.preventDefault();
     var title=$("t").value.trim(); if(!title||!isOwner||!db) return;
