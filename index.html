@@ -190,7 +190,7 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
   var configured=!!(FB.apiKey&&FB.projectId&&FB.apiKey.indexOf("여기")<0&&FB.projectId.indexOf("여기")<0);
   try{localStorage.removeItem("resource-drawer:cache:v2");}catch(e){}
   var items=[], cat="전체", query="", formOpen=false, view="loading", errText="";
-  var CAT_OPTS=["게임","영상"], catVal=CAT_OPTS[0];
+  var CAT_OPTS=["게임","영상","기타"], catVal=CAT_OPTS[0];
   var db=null, fs=null, auth=null, fa=null, user=null, isOwner=false, unsubI=null;
 
   function norm(u){
@@ -216,8 +216,8 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
 
   function renderNav(){
     var m=cats(), ul=$("cats"); ul.innerHTML="";
-    var extra=Object.keys(m).filter(function(k){return k!=="게임"&&k!=="영상"}).sort();
-    ["전체","게임","영상"].concat(extra).forEach(function(n){
+    var extra=Object.keys(m).filter(function(k){return k!=="게임"&&k!=="영상"&&k!=="기타"}).sort();
+    ["전체","게임","영상","기타"].concat(extra).forEach(function(n){
       var li=document.createElement("li"), b=document.createElement("button");
       b.type="button"; b.setAttribute("aria-current",String(n===cat));
       var s=document.createElement("span"); s.textContent=n;
@@ -286,7 +286,7 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
     $("loginBtn").hidden=!user;
     var w=$("who"); w.hidden=!user; w.textContent=user?(isOwner?"주인":(user.displayName||"")):"";
     if(!ok){renderGate();return;}
-    if(cat!=="전체"&&cat!=="게임"&&cat!=="영상"&&!cats()[cat]) cat="전체";
+    if(cat!=="전체"&&cat!=="게임"&&cat!=="영상"&&cat!=="기타"&&!cats()[cat]) cat="전체";
     $("ownerRow").hidden=!isOwner;
     $("f").hidden=!(isOwner&&formOpen);
     $("ft").setAttribute("aria-expanded",String(formOpen));
