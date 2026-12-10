@@ -111,6 +111,15 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
 .mrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
 .who{font-size:14px;color:var(--muted)}
 
+.ver{max-width:1040px;margin:0 auto;padding:0 20px 24px;font-size:12px;color:var(--muted)}
+.pics{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.item .pics{grid-column:1/-1}
+.item .pics img{width:96px;height:96px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:var(--bg);cursor:zoom-in}
+.pvw{position:relative}
+.pvw img{width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block}
+.pvw button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:var(--danger);color:#fff;cursor:pointer;line-height:1;font-size:14px;padding:0}
+.lb{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
+.lb img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
 </style>
 </head>
 <body>
@@ -155,6 +164,7 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
           <div class="ddpanel" id="cPanel" hidden><div class="ddlist" id="cList" role="listbox"></div></div>
         </div></div>
       <div class="full"><label for="n">자료 (선택)</label><textarea id="n" maxlength="1000" placeholder="자료를 입력해주세요!"></textarea></div>
+      <div class="full"><label for="pf">사진 (선택, 최대 3장)</label><input id="pf" type="file" accept="image/*" multiple><div class="pics" id="pv"></div></div>
       <button class="go" type="submit" id="add">자료 추가</button>
       <p id="msg" class="full" hidden></p>
     </form>
@@ -167,6 +177,9 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
     <p class="empty" id="empty" hidden></p>
   </main>
 </div>
+
+<p class="ver" id="ver" hidden></p>
+<div class="lb" id="lb" hidden><img id="lbi" alt=""></div>
 
 <script src="config.js"></script>
 <script>
@@ -244,6 +257,16 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
       m.appendChild(document.createTextNode((i.url?host(i.url)+" · ":"")+fmt(i.at)));
       li.appendChild(m);
       if(i.note){var p=document.createElement("p"); p.className="note"; p.textContent=i.note; li.appendChild(p);}
+      if(i.imgs&&i.imgs.length){
+        var pc=document.createElement("div"); pc.className="pics";
+        i.imgs.forEach(function(src){
+          if(typeof src!=="string"||src.indexOf("data:image/jpeg;base64,")!==0) return;
+          var im=document.createElement("img"); im.src=src; im.alt=(i.title||"")+" 사진"; im.loading="lazy";
+          im.onclick=function(){openLb(src)};
+          pc.appendChild(im);
+        });
+        li.appendChild(pc);
+      }
       ol.appendChild(li);
     });
   }
@@ -353,6 +376,60 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
   document.addEventListener("keydown",function(e){if(e.key==="Escape")closeDd();});
   buildOpts();
 
+  // 사진: 브라우저에서 줄여서(JPEG) 자료와 함께 저장한다.
+  var pics=[], MAXB=250000, MAXN=3;
+  function compress(file){
+    return new Promise(function(resolve,reject){
+      var img=new Image(), url=URL.createObjectURL(file);
+      img.onload=function(){
+        URL.revokeObjectURL(url);
+        var sc=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+        var cw=Math.round(img.naturalWidth*sc), ch=Math.round(img.naturalHeight*sc);
+        function draw(w,h){
+          var c=document.createElement("canvas"); c.width=w; c.height=h;
+          var x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,w,h); x.drawImage(img,0,0,w,h);
+          return c;
+        }
+        var c=draw(cw,ch), q=0.8, out=c.toDataURL("image/jpeg",q);
+        while(out.length>MAXB&&q>0.45){q-=0.1;out=c.toDataURL("image/jpeg",q);}
+        while(out.length>MAXB&&cw>400){cw=Math.round(cw*0.8);ch=Math.round(ch*0.8);c=draw(cw,ch);out=c.toDataURL("image/jpeg",0.6);}
+        if(out.length>MAXB||out.indexOf("data:image/jpeg")!==0) reject(); else resolve(out);
+      };
+      img.onerror=function(){URL.revokeObjectURL(url);reject();};
+      img.src=url;
+    });
+  }
+  function renderPics(){
+    var pv=$("pv"); pv.innerHTML="";
+    pics.forEach(function(src,idx){
+      var w=document.createElement("div"); w.className="pvw";
+      var im=document.createElement("img"); im.src=src; im.alt="미리보기";
+      var b=document.createElement("button"); b.type="button"; b.textContent="×"; b.setAttribute("aria-label","사진 빼기");
+      b.onclick=function(){pics.splice(idx,1);renderPics();};
+      w.appendChild(im); w.appendChild(b); pv.appendChild(w);
+    });
+    $("pf").disabled=pics.length>=MAXN;
+  }
+  $("pf").addEventListener("change",function(ev){
+    var all=Array.prototype.slice.call(ev.target.files);
+    var files=all.slice(0,MAXN-pics.length);
+    ev.target.value="";
+    if(!all.length) return;
+    say("");
+    files.reduce(function(p,f){
+      return p.then(function(){
+        return compress(f).then(function(d){pics.push(d);renderPics();},function(){say("사진을 불러오지 못했어요. 다른 사진으로 시도해 주세요.");});
+      });
+    },Promise.resolve()).then(function(){
+      if(all.length>files.length) say("사진은 최대 3장까지 넣을 수 있어요.");
+    });
+  });
+  // 사진을 누르면 크게 보기
+  function openLb(src){$("lbi").src=src;$("lb").hidden=false;}
+  function closeLb(){$("lb").hidden=true;$("lbi").removeAttribute("src");}
+  $("lb").addEventListener("click",closeLb);
+  document.addEventListener("keydown",function(e){if(e.key==="Escape")closeLb();});
+
   // 주인 기능
   $("ft").addEventListener("click",function(){formOpen=!formOpen;render();});
   $("f").addEventListener("submit",function(ev){
@@ -360,13 +437,19 @@ form.inline{display:flex;gap:8px;padding:0;border:0;background:none;border-radiu
     var title=$("t").value.trim(); if(!title||!isOwner||!db) return;
     say("");
     var btn=$("add"); btn.disabled=true;
-    fs.addDoc(fs.collection(db,"items"),{title:title,url:norm($("u").value),note:$("n").value.trim(),cat:catVal,at:Date.now()})
-      .then(function(){ev.target.reset();$("t").focus();})
+    var data={title:title,url:norm($("u").value),note:$("n").value.trim(),cat:catVal,at:Date.now()};
+    if(pics.length) data.imgs=pics.slice();
+    fs.addDoc(fs.collection(db,"items"),data)
+      .then(function(){ev.target.reset();pics=[];renderPics();$("t").focus();})
       .catch(function(){say("저장하지 못했어요. 로그인 상태와 보안 규칙을 확인해 주세요.");})
       .then(function(){btn.disabled=false;});
   });
   $("q").addEventListener("input",function(e){query=e.target.value;renderList()});
   if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
+  // 데스크톱 앱에서 열었을 때만 앱 버전을 보여 준다.
+  if(window.desktopApp&&window.desktopApp.getVersion){
+    window.desktopApp.getVersion().then(function(v){var e=$("ver");e.textContent="앱 버전 v"+v;e.hidden=false;}).catch(function(){});
+  }
   render(); start();
 })();
 </script>
