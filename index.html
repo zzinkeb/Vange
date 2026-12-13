@@ -157,6 +157,23 @@ body.drag-on{user-select:none;cursor:grabbing}
 #nf{margin:8px 0}
 #nt{flex:1;min-height:64px;resize:vertical}
 .edited{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.chatfab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:20;background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:11px 18px;font:inherit;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.badge{background:var(--danger);color:#fff;border-radius:999px;font-size:12px;padding:0 6px;margin-left:8px}
+.chat{position:fixed;right:18px;bottom:calc(72px + env(safe-area-inset-bottom,0px));width:360px;max-width:calc(100vw - 24px);height:480px;max-height:calc(100vh - 110px);z-index:25;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column}
+.chh{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.chlist{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.cm{max-width:85%;align-self:flex-start}
+.cm.me{align-self:flex-end}
+.cm .cn{font-size:12px;color:var(--muted);margin:0 4px 2px}
+.cm .cb{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cm.me .cb{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.cm .ct{font-size:11px;color:var(--muted);margin:2px 4px 0;display:flex;gap:8px;align-items:center}
+.cm.me .ct{justify-content:flex-end}
+.cm .ct .del{font-size:11px}
+.cdate{align-self:center;font-size:12px;color:var(--muted);text-align:center}
+form.chform{display:flex;gap:8px;align-items:flex-end;padding:10px;border:0;border-top:1px solid var(--line);border-radius:0;background:none}
+#chatIn{flex:1;min-height:40px;max-height:120px;resize:none}
+@media (max-width:760px){.chat{right:0;left:0;bottom:0;width:auto;max-width:none;height:min(78vh,560px);max-height:none;border-radius:12px 12px 0 0}}
 </style>
 </head>
 <body>
@@ -235,6 +252,15 @@ body.drag-on{user-select:none;cursor:grabbing}
   </main>
 </div>
 
+<button type="button" class="chatfab" id="chatBtn" aria-expanded="false" hidden>💬 채팅<span class="badge" id="chatBadge" hidden></span></button>
+<section class="chat" id="chat" role="dialog" aria-label="채팅" hidden>
+  <div class="chh"><strong>채팅</strong><button type="button" class="sharebtn" id="chatClose">닫기</button></div>
+  <div class="chlist" id="chatList" aria-live="polite"></div>
+  <form class="chform" id="chatForm">
+    <textarea id="chatIn" rows="1" maxlength="500" placeholder="메시지를 입력하세요 (Enter: 보내기, Shift+Enter: 줄바꿈)" aria-label="메시지"></textarea>
+    <button class="go" type="submit">보내기</button>
+  </form>
+</section>
 <div class="toast" id="toast" role="status" hidden></div>
 <p class="ver" id="ver" hidden></p>
 <div class="lb" id="lb" hidden><img id="lbi" alt=""></div>
@@ -249,6 +275,7 @@ body.drag-on{user-select:none;cursor:grabbing}
   try{localStorage.removeItem("resource-drawer:cache:v2");}catch(e){}
   var items=[], cat="전체", query="", formOpen=false, view="loading", errText="";
   var FIXED=["게임","영상","공부","링크","기타"], CAT_OPTS=FIXED.slice(), catVal=CAT_OPTS[0];
+  var msgs=[], chatOpen=false, chatBottom=false, lastSeen=0, unsubC=null;
   var favs=[], notices=[], noticeAll=false, blocks=[{t:"text",v:""}], editId=null, toastT=null;
   var db=null, fs=null, auth=null, fa=null, user=null, isOwner=false, unsubI=null, unsubF=null, unsubN=null;
 
@@ -383,7 +410,8 @@ body.drag-on{user-select:none;cursor:grabbing}
     $("gate").hidden=ok; $("nav").hidden=!ok; $("main").hidden=!ok;
     $("loginBtn").hidden=!user;
     var w=$("who"); w.hidden=!user; w.textContent=user?(isOwner?"주인":(user.displayName||"")):"";
-    if(!ok){renderGate();return;}
+    $("chatBtn").hidden=!ok;
+    if(!ok){chatOpen=false;$("chat").hidden=true;renderGate();return;}
     if(cat!=="전체"&&cat!=="즐겨찾기"&&FIXED.indexOf(cat)<0&&!cats()[cat]) cat="전체";
     $("ownerRow").hidden=!user;
     $("f").hidden=!(user&&formOpen);
@@ -394,15 +422,21 @@ body.drag-on{user-select:none;cursor:grabbing}
   function setView(v){view=v;render();}
 
   // 로그인 상태가 바뀔 때마다 접근 권한을 확인한다.
-  function stop(){if(unsubI){unsubI();unsubI=null;}if(unsubF){unsubF();unsubF=null;}if(unsubN){unsubN();unsubN=null;}}
+  function stop(){if(unsubI){unsubI();unsubI=null;}if(unsubF){unsubF();unsubF=null;}if(unsubN){unsubN();unsubN=null;}if(unsubC){unsubC();unsubC=null;}}
   function enter(u){
-    stop(); user=u; items=[]; favs=[]; notices=[]; resetForm();
+    stop(); user=u; items=[]; favs=[]; notices=[]; msgs=[]; resetForm();
     isOwner=!!u&&!!OWNER&&u.uid===OWNER;
-    if(!u){setView("out");return;}
+    if(!u){renderChat();setView("out");return;}
     setView("loading");
     unsubF=fs.onSnapshot(fs.doc(db,"favs",u.uid),function(snap){
       favs=(snap.exists()&&Array.isArray(snap.data().ids))?snap.data().ids:[];
       if(view==="ok") render();
+    },function(){});
+    try{var sv=localStorage.getItem("chat:seen:"+u.uid); lastSeen=sv===null?-1:(+sv||0);}catch(e){lastSeen=-1;}
+    unsubC=fs.onSnapshot(fs.query(fs.collection(db,"messages"),fs.orderBy("at","desc"),fs.limit(100)),function(snap){
+      msgs=snap.docs.map(function(d){var x=d.data();x.id=d.id;return x;}).reverse();
+      if(lastSeen<0){lastSeen=msgs.length?msgs[msgs.length-1].at:0;saveSeen();}
+      renderChat();
     },function(){});
     unsubN=fs.onSnapshot(fs.query(fs.collection(db,"notices"),fs.orderBy("at","desc")),function(snap){
       notices=snap.docs.map(function(d){var x=d.data();x.id=d.id;return x;});
@@ -641,6 +675,57 @@ body.drag-on{user-select:none;cursor:grabbing}
   document.addEventListener("keydown",function(e){if(e.key==="Escape")closeLb();});
 
   // 주인 기능
+  // 채팅: 로그인한 누구나 보고 쓴다. 최근 100개만 불러온다.
+  function timeStr(t){return new Date(t).toLocaleTimeString("ko-KR",{hour:"numeric",minute:"2-digit"});}
+  function saveSeen(){if(!user) return; try{localStorage.setItem("chat:seen:"+user.uid,String(lastSeen));}catch(e){}}
+  function renderChat(){
+    var box=$("chatList");
+    var stick=chatBottom||(box.scrollHeight-box.scrollTop-box.clientHeight<60);
+    box.innerHTML=""; chatBottom=false;
+    if(!msgs.length){
+      var e0=document.createElement("div"); e0.className="cdate"; e0.textContent="아직 대화가 없어요. 첫 메시지를 보내 보세요."; box.appendChild(e0);
+    }
+    var prev=null;
+    msgs.forEach(function(m){
+      var d=fmt(m.at);
+      if(d!==prev){var dv=document.createElement("div");dv.className="cdate";dv.textContent=d;box.appendChild(dv);prev=d;}
+      var me=!!user&&m.uid===user.uid;
+      var w=document.createElement("div"); w.className="cm"+(me?" me":"");
+      if(!me){var n=document.createElement("div");n.className="cn";n.textContent=m.author||"익명";w.appendChild(n);}
+      var b=document.createElement("div"); b.className="cb"; b.textContent=m.text; w.appendChild(b);
+      var t=document.createElement("div"); t.className="ct";
+      var ts=document.createElement("span"); ts.textContent=timeStr(m.at); t.appendChild(ts);
+      if(me||isOwner){
+        t.appendChild(twoStep(document.createElement("button"),"삭제",function(){
+          fs.deleteDoc(fs.doc(db,"messages",m.id)).catch(function(){toast("삭제하지 못했어요. 보안 규칙을 확인해 주세요.");});
+        }));
+      }
+      w.appendChild(t); box.appendChild(w);
+    });
+    if(stick) box.scrollTop=box.scrollHeight;
+    if(chatOpen&&msgs.length){lastSeen=msgs[msgs.length-1].at;saveSeen();}
+    var cnt=user?msgs.filter(function(m){return m.at>lastSeen&&m.uid!==user.uid}).length:0;
+    var bd=$("chatBadge"); bd.hidden=chatOpen||cnt===0; bd.textContent=cnt>99?"99+":String(cnt);
+  }
+  function setChat(open){
+    chatOpen=open; $("chat").hidden=!open; $("chatBtn").setAttribute("aria-expanded",String(open));
+    if(open){chatBottom=true;renderChat();$("chatIn").focus();}else renderChat();
+  }
+  function growChat(){var t=$("chatIn");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,120)+"px";}
+  $("chatBtn").addEventListener("click",function(){setChat(!chatOpen);});
+  $("chatClose").addEventListener("click",function(){setChat(false);});
+  $("chatIn").addEventListener("input",growChat);
+  $("chatIn").addEventListener("keydown",function(e){
+    if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$("chatForm").requestSubmit();}
+  });
+  $("chatForm").addEventListener("submit",function(ev){
+    ev.preventDefault();
+    var v=$("chatIn").value.trim(); if(!v||!user||!db) return;
+    $("chatIn").value=""; growChat(); chatBottom=true;
+    fs.addDoc(fs.collection(db,"messages"),{text:v,uid:user.uid,author:authorName(),at:Date.now()})
+      .catch(function(){$("chatIn").value=v;growChat();toast("메시지를 보내지 못했어요. 보안 규칙을 확인해 주세요.");});
+  });
+
   // 공지: 주인만 쓰고, 로그인한 모두가 본다.
   function renderNotices(){
     $("notice").hidden=!(notices.length||isOwner);
