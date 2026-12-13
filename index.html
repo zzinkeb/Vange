@@ -156,6 +156,7 @@ body.drag-on{user-select:none;cursor:grabbing}
 .nitem .nd{color:var(--muted);font-size:12px}
 #nf{margin:8px 0}
 #nt{flex:1;min-height:64px;resize:vertical}
+.edited{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
 </style>
 </head>
 <body>
@@ -247,7 +248,7 @@ body.drag-on{user-select:none;cursor:grabbing}
   var configured=!!(FB.apiKey&&FB.projectId&&FB.apiKey.indexOf("여기")<0&&FB.projectId.indexOf("여기")<0);
   try{localStorage.removeItem("resource-drawer:cache:v2");}catch(e){}
   var items=[], cat="전체", query="", formOpen=false, view="loading", errText="";
-  var FIXED=["게임","영상","공부","기타"], CAT_OPTS=FIXED.slice(), catVal=CAT_OPTS[0];
+  var FIXED=["게임","영상","공부","링크","기타"], CAT_OPTS=FIXED.slice(), catVal=CAT_OPTS[0];
   var favs=[], notices=[], noticeAll=false, blocks=[{t:"text",v:""}], editId=null, toastT=null;
   var db=null, fs=null, auth=null, fa=null, user=null, isOwner=false, unsubI=null, unsubF=null, unsubN=null;
 
@@ -327,6 +328,7 @@ body.drag-on{user-select:none;cursor:grabbing}
       if(sortable){var gp=document.createElement("span");gp.className="grip";gp.textContent="⋮⋮";gp.title="끌어서 순서 바꾸기";h.appendChild(gp);}
       if(i.url){var a=document.createElement("a");a.href=i.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=i.title;h.appendChild(a);}
       else h.appendChild(document.createTextNode(i.title));
+      if(i.edited){var ei=document.createElement("small");ei.className="edited";ei.textContent="(수정됨)";h.appendChild(ei);}
       li.appendChild(h);
       var acts=document.createElement("div"); acts.className="acts";
       var on=favs.indexOf(i.id)>-1;
@@ -686,7 +688,7 @@ body.drag-on{user-select:none;cursor:grabbing}
     var data={title:title,url:norm($("u").value),cat:catVal,blocks:clean,note:texts.join("\n")};
     var job;
     if(editId){
-      data.imgs=fs.deleteField();
+      data.imgs=fs.deleteField(); data.edited=true;
       job=fs.updateDoc(fs.doc(db,"items",editId),data);
     }else{
       data.at=Date.now(); data.uid=user.uid; data.author=authorName();
